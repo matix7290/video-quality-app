@@ -29,7 +29,7 @@ export default function handler(req, res) {
       const existing = db.prepare('SELECT id FROM ratings WHERE user_id = ? AND video_name = ? AND phase = ?').get(user.id, videoName, phase);
       if (existing) return;
       const clipName = videoName.match(/^([^_]+)/)?.[1] || 'Unknown';
-      const vmaf = videoName.match(/_vmaf_(\d+)/)?.[1];
+      const vmaf = videoName.match(/_vmaf_(\d+(?:\.\d+)?)/)?.[1];
       const result = db.prepare(`INSERT INTO ratings
         (user_id, video_name, clip_name, vmaf, rating, duration, phase, scale_type, stimulus_type)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(user.id, videoName, clipName, vmaf ? Number(vmaf) : null,

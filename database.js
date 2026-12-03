@@ -24,10 +24,10 @@ db.exec(`
         user_id INTEGER,
         video_name TEXT NOT NULL,
         clip_name TEXT NOT NULL,
-        vmaf INTEGER,
-        rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+        vmaf NUMERIC,
+        rating NUMERIC CHECK (rating BETWEEN 1 AND 5),
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        duration INTEGER,
+        duration NUMERIC,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
@@ -40,7 +40,7 @@ db.exec(`
         smallest_number INTEGER,
         highest_number INTEGER,
         black_stars TEXT,
-        focustime INTEGER,
+        focustime NUMERIC,
         click_no INTEGER,
         click_counter INTEGER,
         reliability REAL,
@@ -58,6 +58,46 @@ db.exec(`
 `);
 
 module.exports = db;
+
+// SQLite cannot alter a column type in place. Keep IDs, constraints, indexes,
+// triggers and AUTOINCREMENT high-water marks when upgrading existing tables.
+function migrateMeasurements() {
+    for (const [table, fields] of Object.entries({
+        ratings: ['rating', 'duration', 'vmaf'],
+        screentests: ['focustime'],
+    })) {
+        const columns = db.pragma(`table_info(${table})`);
+        const legacy = columns.filter(c => fields.includes(c.name) && /^(INT|INTEGER)$/i.test(c.type));
+        if (!legacy.length) continue;
+
+        const objects = db.prepare('SELECT type, sql FROM sqlite_schema WHERE tbl_name = ? AND sql IS NOT NULL').all(table);
+        const replacement = table + '_numeric';
+        let ddl = objects.find(o => o.type === 'table').sql.replace(
+            /^CREATE TABLE\s+(?:"\w+"|\w+)/i, 'CREATE TABLE ' + replacement);
+        for (const column of legacy) {
+            ddl = ddl.replace(new RegExp(`\\b${column.name}\\s+(?:INTEGER|INT)\\b`, 'i'), column.name + ' NUMERIC');
+        }
+        const sequence = db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?').get(table);
+        db.exec(ddl);
+        db.exec(`INSERT INTO ${replacement} SELECT * FROM ${table};
+                 DROP TABLE ${table};
+                 ALTER TABLE ${replacement} RENAME TO ${table};`);
+        if (sequence) db.prepare('UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = ?').run(sequence.seq, table);
+        for (const object of objects.filter(o => o.type !== 'table')) db.exec(object.sql);
+        if (db.pragma(`table_info(${table})`).some(c => fields.includes(c.name) && c.type.toUpperCase() !== 'NUMERIC')) {
+            throw new Error('Incomplete numeric migration: ' + table);
+        }
+    }
+}
+
+// Keep references from control_answers intact while replacing ratings.
+const foreignKeys = db.pragma('foreign_keys', { simple: true });
+db.pragma('foreign_keys = OFF');
+try {
+    db.transaction(migrateMeasurements).immediate();
+} finally {
+    db.pragma('foreign_keys = ' + foreignKeys);
+}
 
 // Additive migration preserves previously collected records.
 function addColumn(table, name, definition) {
