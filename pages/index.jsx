@@ -164,22 +164,21 @@ export default function Home({ initialSettings }) {
   }, [hasStarted, currentVideoIndex, videoList, triggerLoad, phaseIntro, endScreen, imageStudy]);
 
   const handleVideoEnd = () => {
-    ratingStartTime.current = Date.now();
+    ratingStartTime.current = performance.now();
     setShowRating(true);
   };
 
   const videoName = video ? decodeURIComponent(video.split('/').pop()) : '';
   const currentQuestions = questionsForPhase(questions[videoName] || [], settings, phase);
 
-  const saveRating = async (value, controlAnswers) => {
+  const saveRating = async ({ rating, duration }, controlAnswers) => {
     if (!video || saveLock.current) return;
     saveLock.current = true;
     setSaving(true);
     setError('');
     // Keep timing and responses unchanged if a failed request is retried.
     pendingPayload.current ||= {
-      sessionId, videoName, rating: value, phase,
-      duration: (Date.now() - ratingStartTime.current) / 1000,
+      sessionId, videoName, rating, phase, duration,
       answers: controlAnswers,
     };
     try {
@@ -207,8 +206,10 @@ export default function Home({ initialSettings }) {
   };
 
   const submitRating = (value) => {
-    if (currentQuestions.length) setPendingRating(value);
-    else saveRating(value, []);
+    const duration = (performance.now() - ratingStartTime.current) / 1000;
+    const selection = { rating: value, duration };
+    if (currentQuestions.length) setPendingRating(selection);
+    else saveRating(selection, []);
   };
 
   const beginSecondPhase = () => {
@@ -282,7 +283,7 @@ export default function Home({ initialSettings }) {
           labels={settings.labels[router.locale || 'pl']} sliderStep={settings.sliderStep}
           onChoose={submitRating} disabled={isFullscreen || saving || !!pendingPayload.current}
           scale={phase} error={error} saving={saving}
-          onRetry={() => saveRating(pendingPayload.current.rating, pendingPayload.current.answers)} />
+          onRetry={() => saveRating(pendingPayload.current, pendingPayload.current.answers)} />
       )}
       {showRating && pendingRating !== null && (
         <section className="study-card study-questions-card">
