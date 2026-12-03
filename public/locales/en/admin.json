@@ -1,4 +1,10 @@
 {
+  "Usuń wiele…": "Delete multiple…",
+  "Zaznacz pliki do usunięcia. Ten wybór nie zmienia zaznaczeń do badania.": "Select files to delete. This does not change your study selection.",
+  "Usuń zaznaczone ({count})": "Delete selected ({count})",
+  "Usunąć zaznaczone bodźce?": "Delete the selected stimuli?",
+  "Wymienione pliki i powiązane pytania kontrolne zostaną trwale usunięte. Zebrane wyniki zostaną zachowane.": "The listed files and their control questions will be permanently deleted. Collected results will be kept.",
+  "Liczba usuniętych bodźców: {count}.": "Stimuli deleted: {count}.",
   "Panel administratora": "Admin panel",
   "Język panelu": "Panel language",
   "Bodźce": "Stimuli",

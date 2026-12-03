@@ -18,7 +18,7 @@ export default function RatingPanel({ trans, onChoose, disabled, scale = 'standa
       {scale === 'slider' ? (
         <div className="mt-6">
           <p className="study-description mb-6">{trans('slider_hint')}</p>
-          <div className="slider-scale">
+          <div className="slider-scale" data-touched={touched}>
             <input aria-label={trans('rate_quality')} aria-valuetext={String(value)}
               type="range" min="1" max="5" step={sliderStep} value={value}
               disabled={disabled}

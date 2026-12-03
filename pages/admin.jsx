@@ -176,6 +176,7 @@ export default function Admin() {
   const [passkeyError, setPasskeyError] = useState("");
   const [removingKey, setRemovingKey] = useState(null);
   const [selectedPreview, setSelectedPreview] = useState("");
+  const [deleteSelection, setDeleteSelection] = useState(null);
   const [pendingDeletion, setPendingDeletion] = useState(null);
   const [deletionError, setDeletionError] = useState("");
   const [stats, setStats] = useState(null);
@@ -263,6 +264,7 @@ export default function Admin() {
       setSettings((previous) => ({ ...previous, backgroundColor: value }));
   };
   const changeStimulusType = (type) => {
+    setDeleteSelection(null);
     setSelectionsByType((previous) => ({
       ...previous,
       [settings.stimulusType]: settings.selectedVideos,
@@ -580,41 +582,46 @@ export default function Admin() {
   };
   const removeStimulus = async () => {
     if (!pendingDeletion || busy) return;
-    const file = pendingDeletion;
+    let nextRawCsv = rawCsv;
     setBusy(true);
     setDeletionError("");
     setMessage("");
     setError("");
     try {
-      const nextRawCsv =
-        rawCsv === null ? null : removeStimulusQuestions(rawCsv, file.name);
-      const { data } = await axios.delete("/api/admin/stimuli", {
-        data: { name: file.name },
-      });
-      setCatalog(data.catalog);
-      setVersion(data.version);
-      setSettings((previous) => ({
-        ...previous,
-        selectedVideos: previous.selectedVideos.filter(
-          (name) => name !== file.name,
-        ),
-      }));
-      setSelectionsByType((previous) =>
-        Object.fromEntries(
-          Object.entries(previous).map(([type, names]) => [
-            type,
-            names.filter((name) => name !== file.name),
-          ]),
-        ),
-      );
-      setQuestions((previous) =>
-        previous.filter((question) => question.video_name !== file.name),
-      );
-      setRawCsv(nextRawCsv);
-      setSelectedPreview((previous) => (previous === file.url ? "" : previous));
+      for (const file of pendingDeletion) {
+        nextRawCsv =
+          nextRawCsv === null ? null : removeStimulusQuestions(nextRawCsv, file.name);
+        const { data } = await axios.delete("/api/admin/stimuli", {
+          data: { name: file.name },
+        });
+        setCatalog(data.catalog);
+        setVersion(data.version);
+        setSettings((previous) => ({
+          ...previous,
+          selectedVideos: previous.selectedVideos.filter(
+            (name) => name !== file.name,
+          ),
+        }));
+        setSelectionsByType((previous) =>
+          Object.fromEntries(
+            Object.entries(previous).map(([type, names]) => [
+              type,
+              names.filter((name) => name !== file.name),
+            ]),
+          ),
+        );
+        setQuestions((previous) =>
+          previous.filter((question) => question.video_name !== file.name),
+        );
+        setRawCsv(nextRawCsv);
+        setSelectedPreview((previous) => (previous === file.url ? "" : previous));
+        setPendingDeletion(remaining => remaining.filter(item => item.name !== file.name));
+        setDeleteSelection(names => names?.filter(name => name !== file.name) ?? null);
+      }
+      setDeleteSelection(null);
       setPendingDeletion(null);
       setMessage(
-        adminMessage("Usunięto bodziec: {name}.", { name: file.name }),
+        adminMessage("Liczba usuniętych bodźców: {count}.", { count: pendingDeletion.length }),
       );
     } catch (e) {
       setDeletionError(
@@ -958,11 +965,13 @@ export default function Admin() {
                     "Dodawanie plików nie zmienia wcześniej dodanych materiałów. W jednym badaniu można używać filmów albo zdjęć.",
                   )}
                 </p>
+                {deleteSelection !== null && <p className="admin-note">{t("Zaznacz pliki do usunięcia. Ten wybór nie zmienia zaznaczeń do badania.")}</p>}
                 <div className="admin-actions mb-5">
                   <button
                     className="admin-small"
-                    onClick={() =>
-                      change({
+                    onClick={() => deleteSelection !== null
+                      ? setDeleteSelection(activeCatalog.map(file => file.name))
+                      : change({
                         selectedVideos: activeCatalog.map((file) => file.name),
                       })
                     }
@@ -971,10 +980,19 @@ export default function Admin() {
                   </button>
                   <button
                     className="admin-small"
-                    onClick={() => change({ selectedVideos: [] })}
+                    onClick={() => deleteSelection !== null ? setDeleteSelection([]) : change({ selectedVideos: [] })}
                   >
                     {t("Odznacz wszystkie")}
                   </button>
+                  {deleteSelection === null ? (
+                    <button className="admin-small" disabled={!activeCatalog.length} onClick={() => setDeleteSelection([])}>{t("Usuń wiele…")}</button>
+                  ) : <>
+                    <button className="admin-remove" disabled={!deleteSelection.length} onClick={() => {
+                      setPendingDeletion(activeCatalog.filter(file => deleteSelection.includes(file.name)));
+                      setDeletionError("");
+                    }}>{t("Usuń zaznaczone ({count})", { count: deleteSelection.length })}</button>
+                    <button className="admin-small" onClick={() => setDeleteSelection(null)}>{t("Anuluj")}</button>
+                  </>}
                 </div>
                 <StimulusDropZone
                   imageStudy={imageStudy}
@@ -1009,9 +1027,10 @@ export default function Admin() {
                       <label>
                         <input
                           type="checkbox"
-                          checked={settings.selectedVideos.includes(file.name)}
-                          onChange={(e) =>
-                            change({
+                          checked={(deleteSelection ?? settings.selectedVideos).includes(file.name)}
+                          onChange={(e) => deleteSelection !== null
+                            ? setDeleteSelection(e.target.checked ? [...deleteSelection, file.name] : deleteSelection.filter(name => name !== file.name))
+                            : change({
                               selectedVideos: e.target.checked
                                 ? [...settings.selectedVideos, file.name]
                                 : settings.selectedVideos.filter(
@@ -1045,8 +1064,9 @@ export default function Admin() {
                         <button
                           type="button"
                           className="admin-remove"
+                          hidden={deleteSelection !== null}
                           onClick={() => {
-                            setPendingDeletion(file);
+                            setPendingDeletion([file]);
                             setDeletionError("");
                           }}
                         >
@@ -1943,7 +1963,7 @@ export default function Admin() {
         )}
         {pendingDeletion && (
           <ConfirmStimulusDeletion
-            file={pendingDeletion}
+            files={pendingDeletion}
             locale={adminLocale}
             busy={busy}
             error={deletionError}
